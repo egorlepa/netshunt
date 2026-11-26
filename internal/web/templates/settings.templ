@@ -26,6 +26,11 @@ templ SettingsPage(cfg *config.Config) {
 						<div class="h">Local transparent proxy. TCP via REDIRECT, UDP via TPROXY. A dead port fails closed.</div>
 						<div class="c"><input id="s-port" class="mono" type="number" name="routing_local_port" value={ itoa(cfg.Routing.LocalPort) } min="1" max="65535" autocomplete="off"/></div>
 					</div>
+					<div class="field narrow">
+						<label for="s-dscp">Shunted DSCP marks</label>
+						<div class="h">TCP/UDP carrying these DSCP values goes through the proxy whatever the destination, so a client can shunt a whole application by marking its packets. 1..63, space-separated. Empty = off.</div>
+						<div class="c"><input id="s-dscp" class="mono" type="text" name="dscp_marks" value={ joinInts(cfg.Routing.DSCP) } placeholder="e.g. 7" autocomplete="off" spellcheck="false"/></div>
+					</div>
 					<div class="field">
 						<label for="s-excl">Excluded networks</label>
 						<div class="h">IPv4 CIDRs that never go through the proxy, one per line. The kill switch returns early for these.</div>

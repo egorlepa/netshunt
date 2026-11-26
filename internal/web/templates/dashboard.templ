@@ -1,6 +1,9 @@
 package templates
 
-import "github.com/egorlepa/netshunt/internal/healthcheck"
+import (
+	"github.com/egorlepa/netshunt/internal/config"
+	"github.com/egorlepa/netshunt/internal/healthcheck"
+)
 
 // DashboardStats is the dashboard strip; /api/activity sends it too.
 type DashboardStats struct {
@@ -15,19 +18,22 @@ type DashboardStats struct {
 // and the last hour's bars. The feed, the bars and the strip are kept
 // current by /static/dashboard.js from /api/activity; the health line
 // polls /dashboard/health.
-templ Dashboard(st DashboardStats) {
+templ Dashboard(st DashboardStats, routing config.RoutingConfig) {
 	@Layout("Dashboard", "dashboard") {
 		<div id="dashboard">
 			<div class="toolbar plain">
 				<h1>Dashboard</h1>
 				<div class="actions">
+					if routing.BackupConfigured() {
+						@ProxySwitch(routing)
+					}
 					<label class="chk"><input type="checkbox" id="live" checked autocomplete="off"/> live</label>
 				</div>
 			</div>
 			<div
 				id="hero-wrap"
 				hx-get="/dashboard/health"
-				hx-trigger="load, every 60s [document.visibilityState === 'visible' && document.getElementById('live').checked]"
+				hx-trigger="load, refreshHealth from:body, every 60s [document.visibilityState === 'visible' && document.getElementById('live').checked]"
 				hx-swap="innerHTML"
 			>
 				<div class="hero">
@@ -89,5 +95,32 @@ templ DashboardHealth(res []healthcheck.Result) {
 			}
 		</div>
 		<div class="side"><a href="/diagnostics">Diagnostics</a></div>
+	</div>
+}
+
+// ProxySwitch is a primary/backup proxy segmented toggle shown on the
+// dashboard toolbar when backup_port is configured.
+templ ProxySwitch(r config.RoutingConfig) {
+	<div id="proxy-switch" class="seg" role="group" aria-label="Active proxy">
+		<button
+			type="button"
+			class={ templ.KV("on", !r.UseBackup) }
+			hx-put="/actions/proxy"
+			hx-vals='{"use_backup":"0"}'
+			hx-target="#proxy-switch"
+			hx-swap="outerHTML"
+			hx-disabled-elt="#proxy-switch button"
+			if !r.UseBackup { disabled }
+		>Primary :{ itoa(r.LocalPort) }</button>
+		<button
+			type="button"
+			class={ templ.KV("on", r.UseBackup), templ.KV("warn", r.UseBackup) }
+			hx-put="/actions/proxy"
+			hx-vals='{"use_backup":"1"}'
+			hx-target="#proxy-switch"
+			hx-swap="outerHTML"
+			hx-disabled-elt="#proxy-switch button"
+			if r.UseBackup { disabled }
+		>Backup :{ itoa(r.BackupPort) }</button>
 	</div>
 }

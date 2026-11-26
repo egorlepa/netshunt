@@ -115,6 +115,17 @@ func (h *healthRunner) LastBase() ([]healthcheck.Result, time.Time) {
 	return h.base.last, h.base.lastAt
 }
 
+// Invalidate drops cached health results so the next call runs fresh checks.
+func (h *healthRunner) Invalidate() {
+	for _, g := range []*healthGroup{&h.base, &h.conn} {
+		g.mu.Lock()
+		g.last = nil
+		g.idx = nil
+		g.lastAt = time.Time{}
+		g.mu.Unlock()
+	}
+}
+
 // Loop refreshes the base group every healthInterval until ctx ends, the
 // first time right away.
 func (h *healthRunner) Loop(ctx context.Context) {

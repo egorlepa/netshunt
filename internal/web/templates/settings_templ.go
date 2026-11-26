@@ -63,180 +63,193 @@ func SettingsPage(cfg *config.Config) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "\" min=\"1\" max=\"65535\" autocomplete=\"off\"></div></div><div class=\"field\"><label for=\"s-excl\">Excluded networks</label><div class=\"h\">IPv4 CIDRs that never go through the proxy, one per line. The kill switch returns early for these.</div><div class=\"c\"><textarea id=\"s-excl\" name=\"excluded_networks\" rows=\"3\" spellcheck=\"false\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "\" min=\"1\" max=\"65535\" autocomplete=\"off\"></div></div><div class=\"field narrow\"><label for=\"s-dscp\">Shunted DSCP marks</label><div class=\"h\">TCP/UDP carrying these DSCP values goes through the proxy whatever the destination, so a client can shunt a whole application by marking its packets. 1..63, space-separated. Empty = off.</div><div class=\"c\"><input id=\"s-dscp\" class=\"mono\" type=\"text\" name=\"dscp_marks\" value=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var4 string
-			templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(joinLines(cfg.ExcludedNetworks))
+			templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(joinInts(cfg.Routing.DSCP))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/settings.templ`, Line: 32, Col: 129}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/settings.templ`, Line: 32, Col: 117}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var4))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "</textarea></div></div></div><div class=\"group\"><h2>DNS</h2><div class=\"field narrow\"><label for=\"s-listen\">Forwarder listen</label><div class=\"h\">Address the built-in forwarder binds. Clients are redirected here on every intercepted interface.</div><div class=\"c\"><input id=\"s-listen\" class=\"mono\" type=\"text\" name=\"dns_listen_addr\" value=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "\" placeholder=\"e.g. 7\" autocomplete=\"off\" spellcheck=\"false\"></div></div><div class=\"field\"><label for=\"s-excl\">Excluded networks</label><div class=\"h\">IPv4 CIDRs that never go through the proxy, one per line. The kill switch returns early for these.</div><div class=\"c\"><textarea id=\"s-excl\" name=\"excluded_networks\" rows=\"3\" spellcheck=\"false\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var5 string
-			templ_7745c5c3_Var5, templ_7745c5c3_Err = templ.JoinStringErrs(cfg.DNS.ListenAddr)
+			templ_7745c5c3_Var5, templ_7745c5c3_Err = templ.JoinStringErrs(joinLines(cfg.ExcludedNetworks))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/settings.templ`, Line: 40, Col: 116}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/settings.templ`, Line: 37, Col: 129}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var5))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "\" autocomplete=\"off\" spellcheck=\"false\"></div></div><div class=\"field\"><label for=\"s-up\">DoH upstreams</label><div class=\"h\">Every query is sent to all of them, the first valid answer wins. URL with an IP host, then the TLS name. Empty = defaults.</div><div class=\"c\"><textarea id=\"s-up\" name=\"dns_upstreams\" rows=\"3\" spellcheck=\"false\" placeholder=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "</textarea></div></div></div><div class=\"group\"><h2>DNS</h2><div class=\"field narrow\"><label for=\"s-listen\">Forwarder listen</label><div class=\"h\">Address the built-in forwarder binds. Clients are redirected here on every intercepted interface.</div><div class=\"c\"><input id=\"s-listen\" class=\"mono\" type=\"text\" name=\"dns_listen_addr\" value=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var6 string
-			templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(config.FormatDNSUpstreams(config.DefaultDNSUpstreams()))
+			templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(cfg.DNS.ListenAddr)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/settings.templ`, Line: 46, Col: 145}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/settings.templ`, Line: 45, Col: 116}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "\" autocomplete=\"off\" spellcheck=\"false\"></div></div><div class=\"field\"><label for=\"s-up\">DoH upstreams</label><div class=\"h\">Every query is sent to all of them, the first valid answer wins. URL with an IP host, then the TLS name. Empty = defaults.</div><div class=\"c\"><textarea id=\"s-up\" name=\"dns_upstreams\" rows=\"3\" spellcheck=\"false\" placeholder=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var7 string
-			templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(config.FormatDNSUpstreams(cfg.DNS.Upstreams))
+			templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(config.FormatDNSUpstreams(config.DefaultDNSUpstreams()))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/settings.templ`, Line: 46, Col: 194}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/settings.templ`, Line: 51, Col: 145}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var7))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "</textarea><div class=\"after\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var8 string
-			templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(upstreamsNote(cfg.DNS))
+			templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(config.FormatDNSUpstreams(cfg.DNS.Upstreams))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/settings.templ`, Line: 47, Col: 50}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/settings.templ`, Line: 51, Col: 194}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "</div></div></div></div><div class=\"group\"><h2>Network</h2><div class=\"field narrow\"><label for=\"s-if\">Entware interface</label><div class=\"h\">The LAN bridge whose traffic is intercepted.</div><div class=\"c\"><input id=\"s-if\" class=\"mono\" type=\"text\" name=\"net_interface\" value=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "</textarea><div class=\"after\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var9 string
-			templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.JoinStringErrs(cfg.Network.EntwareInterface)
+			templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.JoinStringErrs(upstreamsNote(cfg.DNS))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/settings.templ`, Line: 56, Col: 120}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/settings.templ`, Line: 52, Col: 50}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var9))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "\" autocomplete=\"off\" spellcheck=\"false\"></div></div><div class=\"field narrow\"><label for=\"s-add\">Additional interfaces</label><div class=\"h\">One per line. A VPN TUN here gets the same shunts, e.g. awg0.</div><div class=\"c\"><textarea id=\"s-add\" name=\"additional_interfaces\" rows=\"2\" spellcheck=\"false\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "</div></div></div></div><div class=\"group\"><h2>Network</h2><div class=\"field narrow\"><label for=\"s-if\">Entware interface</label><div class=\"h\">The LAN bridge whose traffic is intercepted.</div><div class=\"c\"><input id=\"s-if\" class=\"mono\" type=\"text\" name=\"net_interface\" value=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var10 string
-			templ_7745c5c3_Var10, templ_7745c5c3_Err = templ.JoinStringErrs(joinLines(cfg.Network.AdditionalInterfaces))
+			templ_7745c5c3_Var10, templ_7745c5c3_Err = templ.JoinStringErrs(cfg.Network.EntwareInterface)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/settings.templ`, Line: 61, Col: 144}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/settings.templ`, Line: 61, Col: 120}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var10))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "</textarea></div></div><div class=\"field narrow\"><label for=\"s-ipset\">ipset name</label><div class=\"h\">hash:net set shared by every interface and the kill switch.</div><div class=\"c\"><input id=\"s-ipset\" class=\"mono\" type=\"text\" name=\"ipset_table\" value=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "\" autocomplete=\"off\" spellcheck=\"false\"></div></div><div class=\"field narrow\"><label for=\"s-add\">Additional interfaces</label><div class=\"h\">One per line. A VPN TUN here gets the same shunts, e.g. awg0.</div><div class=\"c\"><textarea id=\"s-add\" name=\"additional_interfaces\" rows=\"2\" spellcheck=\"false\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var11 string
-			templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(cfg.IPSet.TableName)
+			templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(joinLines(cfg.Network.AdditionalInterfaces))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/settings.templ`, Line: 66, Col: 112}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/settings.templ`, Line: 66, Col: 144}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var11))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "\" autocomplete=\"off\" spellcheck=\"false\"></div></div></div><div class=\"group\"><h2>Daemon</h2><div class=\"field narrow\"><label for=\"s-web\">Web listen</label><div class=\"h\">This UI and the HTTP API. Reachable from LAN and awg0.</div><div class=\"c\"><input id=\"s-web\" class=\"mono\" type=\"text\" name=\"web_listen\" value=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "</textarea></div></div><div class=\"field narrow\"><label for=\"s-ipset\">ipset name</label><div class=\"h\">hash:net set shared by every interface and the kill switch.</div><div class=\"c\"><input id=\"s-ipset\" class=\"mono\" type=\"text\" name=\"ipset_table\" value=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var12 string
-			templ_7745c5c3_Var12, templ_7745c5c3_Err = templ.JoinStringErrs(cfg.Daemon.WebListen)
+			templ_7745c5c3_Var12, templ_7745c5c3_Err = templ.JoinStringErrs(cfg.IPSet.TableName)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/settings.templ`, Line: 74, Col: 110}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/settings.templ`, Line: 71, Col: 112}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var12))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "\" autocomplete=\"off\" spellcheck=\"false\"></div></div><div class=\"field narrow\"><label for=\"s-log\">Log level</label><div class=\"h\">Debug also routes library logs into the file.</div><div class=\"c\"><select id=\"s-log\" name=\"log_level\" autocomplete=\"off\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "\" autocomplete=\"off\" spellcheck=\"false\"></div></div></div><div class=\"group\"><h2>Daemon</h2><div class=\"field narrow\"><label for=\"s-web\">Web listen</label><div class=\"h\">This UI and the HTTP API. Reachable from LAN and awg0.</div><div class=\"c\"><input id=\"s-web\" class=\"mono\" type=\"text\" name=\"web_listen\" value=\"")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			var templ_7745c5c3_Var13 string
+			templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.JoinStringErrs(cfg.Daemon.WebListen)
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/settings.templ`, Line: 79, Col: 110}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var13))
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "\" autocomplete=\"off\" spellcheck=\"false\"></div></div><div class=\"field narrow\"><label for=\"s-log\">Log level</label><div class=\"h\">Debug also routes library logs into the file.</div><div class=\"c\"><select id=\"s-log\" name=\"log_level\" autocomplete=\"off\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			for _, l := range []string{"debug", "info", "warn", "error"} {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "<option value=\"")
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				var templ_7745c5c3_Var13 string
-				templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.JoinStringErrs(l)
-				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/settings.templ`, Line: 82, Col: 26}
-				}
-				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var13))
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "\"")
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				if cfg.Daemon.LogLevel == l {
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, " selected")
-					if templ_7745c5c3_Err != nil {
-						return templ_7745c5c3_Err
-					}
-				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, ">")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "<option value=\"")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var14 string
 				templ_7745c5c3_Var14, templ_7745c5c3_Err = templ.JoinStringErrs(l)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/settings.templ`, Line: 82, Col: 73}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/settings.templ`, Line: 87, Col: 26}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var14))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "</option>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "\"")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				if cfg.Daemon.LogLevel == l {
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, " selected")
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
+				}
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, ">")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				var templ_7745c5c3_Var15 string
+				templ_7745c5c3_Var15, templ_7745c5c3_Err = templ.JoinStringErrs(l)
+				if templ_7745c5c3_Err != nil {
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/settings.templ`, Line: 87, Col: 73}
+				}
+				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var15))
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "</option>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "</select></div></div><div class=\"field narrow\"><label for=\"s-syslog\">Syslog</label><div class=\"h\">Also send the log to /dev/log, the router system log. Applied on daemon restart.</div><div class=\"c\"><input type=\"hidden\" name=\"syslog\" value=\"0\"> <label class=\"chk tall\"><input id=\"s-syslog\" type=\"checkbox\" name=\"syslog\" value=\"1\" autocomplete=\"off\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "</select></div></div><div class=\"field narrow\"><label for=\"s-syslog\">Syslog</label><div class=\"h\">Also send the log to /dev/log, the router system log. Applied on daemon restart.</div><div class=\"c\"><input type=\"hidden\" name=\"syslog\" value=\"0\"> <label class=\"chk tall\"><input id=\"s-syslog\" type=\"checkbox\" name=\"syslog\" value=\"1\" autocomplete=\"off\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			if cfg.Daemon.Syslog {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, " checked")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, " checked")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "> enabled</label></div></div></div><div class=\"group\" id=\"maint\"><h2>Maintenance</h2><div class=\"field\"><label>Shunts</label><div class=\"h\">YAML export and import live on the Shunts page.</div><div class=\"c btns\"><a class=\"btn btn-sm\" href=\"/shunts/export\" download>Export shunts</a> <a class=\"btn btn-sm\" href=\"/shunts?import=1\">Import</a></div></div></div><div class=\"savebar\" id=\"savebar\"><span class=\"grow\"></span> <button class=\"btn btn-ghost\" type=\"button\" id=\"discard\">Discard</button> <button class=\"btn btn-accent\" type=\"submit\">Save and apply <span class=\"htmx-indicator\"><span class=\"spinner\"></span></span></button></div></form></div><script src=\"/static/settings.js\"></script>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "> enabled</label></div></div></div><div class=\"group\" id=\"maint\"><h2>Maintenance</h2><div class=\"field\"><label>Shunts</label><div class=\"h\">YAML export and import live on the Shunts page.</div><div class=\"c btns\"><a class=\"btn btn-sm\" href=\"/shunts/export\" download>Export shunts</a> <a class=\"btn btn-sm\" href=\"/shunts?import=1\">Import</a></div></div></div><div class=\"savebar\" id=\"savebar\"><span class=\"grow\"></span> <button class=\"btn btn-ghost\" type=\"button\" id=\"discard\">Discard</button> <button class=\"btn btn-accent\" type=\"submit\">Save and apply <span class=\"htmx-indicator\"><span class=\"spinner\"></span></span></button></div></form></div><script src=\"/static/settings.js\"></script>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

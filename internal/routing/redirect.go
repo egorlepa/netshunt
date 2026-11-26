@@ -98,6 +98,14 @@ func (r *Redirect) desired() desiredRules {
 		"-j", "REDIRECT", "--to-ports", port})
 	d.mangleChain = append(d.mangleChain, []string{"-p", "udp", "-m", "set", "--match-set", ipsetName, "dst",
 		"-j", "TPROXY", "--on-port", port, "--tproxy-mark", fwmark + "/" + fwmark})
+	// Marked traffic: a client tags every packet of one application with a
+	// DSCP value, and it is shunted whatever the destination, after the
+	// same excluded-network RETURNs (LAN, the router itself).
+	marks := cfg.Routing.DSCPMarks()
+	for _, m := range marks {
+		d.natChain = append(d.natChain, DSCPRedirectRule(m, port))
+		d.mangleChain = append(d.mangleChain, DSCPTproxyRule(m, port))
+	}
 
 	// Kill switch (filter NSHUNT_KS, jumped to from FORWARD position 1, no
 	// -i): a packet to a shunted address that reaches FORWARD is a leak by
@@ -129,6 +137,11 @@ func (r *Redirect) desired() desiredRules {
 	d.ksChain = append(d.ksChain, []string{"-p", "tcp", "--dport", "853", "-j", "DROP"})
 	d.ksChain = append(d.ksChain, []string{"-p", "udp", "--dport", "853", "-j", "DROP"})
 	d.ksChain = append(d.ksChain, []string{"-m", "set", "--match-set", ipsetName, "dst", "-j", "DROP"})
+	// A marked packet in FORWARD was not redirected (missing nat/mangle
+	// rule, ICMP, another protocol): the same leak as an ipset member.
+	for _, m := range marks {
+		d.ksChain = append(d.ksChain, DSCPDropRule(m))
+	}
 	d.ksJump = []string{"-j", KillSwitchChain}
 
 	if len(ifaces) == 0 {
@@ -189,7 +202,7 @@ func (r *Redirect) Reconcile(ctx context.Context) error {
 	d := r.desired()
 
 	// TCP: nat.
-	if err := r.syncChain(ctx, "nat", redirectChainName, d.natChain, nil); err != nil {
+	if err := r.syncChain(ctx, "nat", redirectChainName, d.natChain, r.ensureModule); err != nil {
 		return fmt.Errorf("sync nat %s: %w", redirectChainName, err)
 	}
 	if err := r.syncPrerouting(ctx, "nat", d.natPre, isOurNatPrerouting); err != nil {
@@ -197,7 +210,7 @@ func (r *Redirect) Reconcile(ctx context.Context) error {
 	}
 
 	// Kill switch: before UDP, so that a missing TPROXY fails closed.
-	if err := r.syncChain(ctx, "filter", KillSwitchChain, d.ksChain, nil); err != nil {
+	if err := r.syncChain(ctx, "filter", KillSwitchChain, d.ksChain, r.ensureModule); err != nil {
 		return fmt.Errorf("sync filter %s: %w", KillSwitchChain, err)
 	}
 	if err := r.syncFirstRule(ctx, "filter", "FORWARD", d.ksJump); err != nil {
@@ -214,7 +227,7 @@ func (r *Redirect) Reconcile(ctx context.Context) error {
 }
 
 func (r *Redirect) syncUDP(ctx context.Context, d desiredRules) error {
-	if err := r.syncChain(ctx, "mangle", redirectUDPChainName, d.mangleChain, r.ensureTproxyModule); err != nil {
+	if err := r.syncChain(ctx, "mangle", redirectUDPChainName, d.mangleChain, r.ensureModule); err != nil {
 		return fmt.Errorf("sync mangle %s: %w", redirectUDPChainName, err)
 	}
 	if err := r.syncPrerouting(ctx, "mangle", d.manglePre, isOurManglePrerouting); err != nil {
@@ -246,9 +259,11 @@ func (r *Redirect) iptMutate(ctx context.Context, table string, args ...string) 
 	return r.mutate(ctx, "iptables", append([]string{"-w", "-t", table}, args...)...)
 }
 
-// syncChain makes chain hold exactly desired, in order. beforeTproxy, when
-// set, runs once before a TPROXY rule is written into a chain that has none
-// yet (it loads the kernel module).
+// syncChain makes chain hold exactly desired, in order. loadModule, when
+// set, is called once per kernel module (see ruleModules) before the first
+// rule needing it is written into a chain that holds no such rule yet:
+// Keenetic does not autoload xt_TPROXY or xt_dscp, and iptables refuses
+// the rule until the module is in.
 //
 // Walking the desired list: a matching rule is kept; a stale rule standing
 // where a desired one belongs is replaced in place (`-R`) when neither is
@@ -257,7 +272,7 @@ func (r *Redirect) iptMutate(ctx context.Context, table string, args ...string) 
 // position (`-I`). Leftovers past the end are deleted bottom-up. Every
 // iptables command commits atomically, so the chain never lacks the
 // redirect rule and never holds two.
-func (r *Redirect) syncChain(ctx context.Context, table, chain string, desired [][]string, beforeTproxy func(context.Context)) error {
+func (r *Redirect) syncChain(ctx context.Context, table, chain string, desired [][]string, loadModule func(context.Context, string)) error {
 	out, err := r.ipt.Save(ctx, table, chain)
 	if err != nil {
 		if nerr := r.iptMutate(ctx, table, "-N", chain); nerr != nil {
@@ -267,16 +282,21 @@ func (r *Redirect) syncChain(ctx context.Context, table, chain string, desired [
 	}
 	cur := parseSave(out, chain)
 
-	moduleReady := beforeTproxy == nil
+	loaded := map[string]bool{}
 	for _, x := range cur {
-		if slices.Contains(x.spec, "TPROXY") {
-			moduleReady = true
+		for _, m := range ruleModules(x.spec) {
+			loaded[m] = true
 		}
 	}
 	change := func(spec []string) {
-		if !moduleReady && slices.Contains(spec, "TPROXY") {
-			beforeTproxy(ctx)
-			moduleReady = true
+		if loadModule == nil {
+			return
+		}
+		for _, m := range ruleModules(spec) {
+			if !loaded[m] {
+				loadModule(ctx, m)
+				loaded[m] = true
+			}
 		}
 	}
 
@@ -439,17 +459,36 @@ func isOurForward(key string) bool {
 	return key == canonicalRule([]string{"-j", KillSwitchChain})
 }
 
-// ensureTproxyModule loads xt_TPROXY before the TPROXY rule is installed.
-// On Keenetic routers modprobe is not available, so it falls back to insmod.
-func (r *Redirect) ensureTproxyModule(ctx context.Context) {
-	if r.run.RunSilent(ctx, "modprobe", "xt_TPROXY") == nil {
+// ruleModules lists the kernel modules a rule spec needs that the router
+// does not load on demand.
+func ruleModules(spec []string) []string {
+	var mods []string
+	if slices.Contains(spec, "TPROXY") {
+		mods = append(mods, "xt_TPROXY")
+	}
+	for i := 0; i+1 < len(spec); i++ {
+		if spec[i] == "-m" && spec[i+1] == "dscp" {
+			mods = append(mods, "xt_dscp")
+			break
+		}
+	}
+	return mods
+}
+
+// ensureModule loads a kernel module before a rule that needs it is
+// installed. On Keenetic routers modprobe is not available, so it falls
+// back to insmod. Errors are ignored: a module that is already loaded or
+// built in makes insmod fail, and a really missing one fails the iptables
+// command right after.
+func (r *Redirect) ensureModule(ctx context.Context, name string) {
+	if r.run.RunSilent(ctx, "modprobe", name) == nil {
 		return
 	}
 	rel, err := r.run.Run(ctx, "uname", "-r")
 	if err != nil {
 		return
 	}
-	_ = r.run.RunSilent(ctx, "insmod", "/lib/modules/"+strings.TrimSpace(rel)+"/xt_TPROXY.ko")
+	_ = r.run.RunSilent(ctx, "insmod", "/lib/modules/"+strings.TrimSpace(rel)+"/"+name+".ko")
 }
 
 // policyRuleExists reports whether the fwmark policy rule is already
@@ -611,4 +650,30 @@ func filterIPv4Networks(networks []string) []string {
 // healthcheck so all three agree on the exact rule signature.
 func DNSRedirectRule(iface, proto string) []string {
 	return []string{"PREROUTING", "-i", iface, "-p", proto, "--dport", "53", "-j", "REDIRECT", "--to-ports", "53"}
+}
+
+// DSCPMatch is the match for packets carrying DSCP value v, in the hex form
+// `iptables -S` prints ("--dscp 0x04").
+func DSCPMatch(v int) []string {
+	return []string{"-m", "dscp", "--dscp", fmt.Sprintf("0x%02x", v)}
+}
+
+// DSCPRedirectRule is the NSHUNT rule redirecting TCP marked with v to the
+// proxy port. Shared with the healthcheck.
+func DSCPRedirectRule(v int, port string) []string {
+	r := append([]string{"-p", "tcp"}, DSCPMatch(v)...)
+	return append(r, "-j", "REDIRECT", "--to-ports", port)
+}
+
+// DSCPTproxyRule is the NSHUNT_UDP rule sending UDP marked with v to the
+// proxy via TPROXY. Shared with the healthcheck.
+func DSCPTproxyRule(v int, port string) []string {
+	r := append([]string{"-p", "udp"}, DSCPMatch(v)...)
+	return append(r, "-j", "TPROXY", "--on-port", port, "--tproxy-mark", fwmark+"/"+fwmark)
+}
+
+// DSCPDropRule is the kill-switch rule dropping forwarded packets marked
+// with v. Shared with the healthcheck.
+func DSCPDropRule(v int) []string {
+	return append(DSCPMatch(v), "-j", "DROP")
 }

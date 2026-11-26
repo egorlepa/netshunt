@@ -185,6 +185,7 @@ func (s *Server) routes() {
 
 	// Actions.
 	s.mux.HandleFunc("POST /actions/reconcile", s.handleActionReconcile)
+	s.mux.HandleFunc("PUT /actions/proxy", s.handleSwitchProxy)
 
 	// Prometheus metrics.
 	s.mux.Handle("GET /metrics", s.metrics.Handler())
@@ -225,6 +226,15 @@ func (s *Server) triggerMutation(ctx context.Context) {
 func toastTrigger(w http.ResponseWriter, msg, typ string) {
 	data, _ := json.Marshal(map[string]any{
 		"showToast": map[string]string{"message": msg, "type": typ},
+	})
+	w.Header().Set("HX-Trigger", string(data))
+}
+
+// toastAndRefreshHealth sets HX-Trigger to show a toast and re-run dashboard health.
+func toastAndRefreshHealth(w http.ResponseWriter, msg, typ string) {
+	data, _ := json.Marshal(map[string]any{
+		"showToast":     map[string]string{"message": msg, "type": typ},
+		"refreshHealth": true,
 	})
 	w.Header().Set("HX-Trigger", string(data))
 }

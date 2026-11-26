@@ -11,7 +11,12 @@ import (
 
 // Load reads the config from disk. If the file doesn't exist, returns defaults.
 func Load() (*Config, error) {
-	data, err := os.ReadFile(platform.ConfigFile)
+	return LoadFrom(platform.ConfigFile)
+}
+
+// LoadFrom reads the config from path. If the file doesn't exist, returns defaults.
+func LoadFrom(path string) (*Config, error) {
+	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			cfg := Defaults()
@@ -34,11 +39,16 @@ func parse(data []byte) (*Config, error) {
 
 // Save writes the config to disk.
 func Save(cfg *Config) error {
+	return SaveTo(platform.ConfigFile, cfg)
+}
+
+// SaveTo writes the config to path atomically.
+func SaveTo(path string, cfg *Config) error {
 	data, err := yaml.Marshal(cfg)
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
 	}
-	if err := platform.WriteFileAtomic(platform.ConfigFile, data, 0644); err != nil {
+	if err := platform.WriteFileAtomic(path, data, 0644); err != nil {
 		return fmt.Errorf("write config: %w", err)
 	}
 	return nil

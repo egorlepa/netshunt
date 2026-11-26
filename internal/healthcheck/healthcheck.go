@@ -460,6 +460,20 @@ func checkIPTables4(ctx context.Context, cfg *config.Config, run platform.Runner
 	}
 	jumps("mangle", "NSHUNT_UDP", "mangle prerouting jump")
 
+	// Marked (DSCP) traffic: redirect, TPROXY and kill-switch drop per mark.
+	for _, m := range cfg.Routing.DSCPMarks() {
+		label := fmt.Sprintf(" (dscp %d)", m)
+		if !ipt.RuleExists(ctx, "nat", append([]string{"NSHUNT"}, routing.DSCPRedirectRule(m, port)...)...) {
+			missing = append(missing, "tcp redirect"+label)
+		}
+		if !ipt.RuleExists(ctx, "mangle", append([]string{"NSHUNT_UDP"}, routing.DSCPTproxyRule(m, port)...)...) {
+			missing = append(missing, "udp tproxy"+label)
+		}
+		if !ipt.RuleExists(ctx, "filter", append([]string{routing.KillSwitchChain}, routing.DSCPDropRule(m)...)...) {
+			missing = append(missing, "kill switch drop"+label)
+		}
+	}
+
 	// Kill switch: its DROP rule, and the jump as FORWARD rule 1 (a jump
 	// further down lets NDM's ACCEPTs leak shunted traffic).
 	if exists, _ := ipt.ChainExists(ctx, "filter", routing.KillSwitchChain); !exists {

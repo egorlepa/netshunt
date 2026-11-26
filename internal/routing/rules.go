@@ -1,6 +1,7 @@
 package routing
 
 import (
+	"fmt"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -23,6 +24,7 @@ import (
 //   - --to-port becomes --to-ports, --destination-port becomes --dport;
 //   - addresses become masked CIDRs (1.2.3.4 -> 1.2.3.4/32,
 //     10.1.0.0/255.0.0.0 -> 10.0.0.0/8);
+//   - a --dscp value becomes two-digit hex (4 -> 0x04);
 //   - TPROXY's default "--on-ip 0.0.0.0" is dropped, a bare --tproxy-mark
 //     value gets the default /0xffffffff mask.
 
@@ -138,6 +140,13 @@ func canonicalRule(tokens []string) string {
 		case "--on-ip":
 			if len(g.vals) == 1 && g.vals[0] == "0.0.0.0" {
 				continue
+			}
+		case "--dscp":
+			// iptables -S prints the value as two-digit hex.
+			if len(g.vals) == 1 {
+				if n, err := strconv.ParseUint(g.vals[0], 0, 8); err == nil {
+					g.vals[0] = fmt.Sprintf("0x%02x", n)
+				}
 			}
 		case "--tproxy-mark":
 			if len(g.vals) == 1 && !strings.Contains(g.vals[0], "/") {

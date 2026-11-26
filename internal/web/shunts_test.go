@@ -16,9 +16,12 @@ import (
 	"github.com/egorlepa/netshunt/internal/web/templates"
 )
 
-type countingReconciler struct{ mutations int }
+type countingReconciler struct {
+	mutations  int
+	reconciles int
+}
 
-func (c *countingReconciler) Reconcile(context.Context) error      { return nil }
+func (c *countingReconciler) Reconcile(context.Context) error      { c.reconciles++; return nil }
 func (c *countingReconciler) ApplyMutation(context.Context) error  { c.mutations++; return nil }
 func (c *countingReconciler) ApplyBlocklist(context.Context) error { return nil }
 

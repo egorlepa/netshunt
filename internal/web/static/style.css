@@ -164,6 +164,12 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; paddi
 .chk input:checked::after { content: ""; position: absolute; left: 3px; top: 1px; width: 4px; height: 7px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .chk:has(input:checked) { color: var(--fg); background: var(--bg-elev2); }
 .chk:has(input:disabled) { opacity: .6; }
+.seg { display: inline-flex; height: 28px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-elev); gap: 2px; flex: none; }
+.seg button { height: 100%; padding: 0 9px; border: 0; border-radius: calc(var(--radius-sm) - 2px); background: transparent; color: var(--fg2); font: 500 12.5px/1 var(--sans); cursor: pointer; white-space: nowrap; transition: background .15s, color .15s; }
+.seg button:hover:not(:disabled) { color: var(--fg); background: var(--bg-elev2); }
+.seg button.on { background: var(--bg-elev2); color: var(--fg); cursor: default; }
+.seg button.on.warn { background: var(--yellow-soft); color: var(--yellow); }
+.seg button:disabled:not(.on) { opacity: .5; cursor: default; }
 
 /* ---------- Inline form (page settings above a list) ---------- */
 .inline-form { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-elev); margin-bottom: 12px; font-size: 13px; }
@@ -358,10 +364,10 @@ body.sp-dragging, body.sp-dragging * { cursor: grabbing !important; user-select:
 .group .field .h { grid-column: 1; color: var(--fg3); font-size: 12px; line-height: 1.4; }
 .group .field .c { grid-column: 2; grid-row: 1 / span 2; min-width: 0; }
 .group .field .c.btns { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.group .field input, .group .field select, .group .field textarea { width: 100%; height: 32px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-input); padding: 0 10px; font-size: 13.5px; }
+.group .field input:not([type=checkbox]), .group .field select, .group .field textarea { width: 100%; height: 32px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-input); padding: 0 10px; font-size: 13.5px; }
 .group .field textarea { height: auto; padding: 7px 10px; font-family: var(--mono); font-size: 13px; resize: vertical; line-height: 1.45; }
 .group .field input.mono { font-family: var(--mono); }
-.group .field input:focus, .group .field textarea:focus, .group .field select:focus { border-color: var(--accent); }
+.group .field input:not([type=checkbox]):focus, .group .field textarea:focus, .group .field select:focus { border-color: var(--accent); }
 .group .field input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 .group .field input[type=number]::-webkit-inner-spin-button, .group .field input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .group .field .after { color: var(--fg3); font-size: 12px; margin-top: 4px; }

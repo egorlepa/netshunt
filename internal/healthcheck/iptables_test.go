@@ -82,3 +82,24 @@ func TestIPTablesCheckMissingKillSwitchFails(t *testing.T) {
 		})
 	}
 }
+
+func TestIPTablesCheckDSCPRules(t *testing.T) {
+	cfg := iptablesCfg()
+	cfg.Routing.DSCP = []int{4}
+	if r := checkIPTables4(context.Background(), cfg, healthyRouter()); !r.Passed {
+		t.Fatalf("all present: result = %+v", r)
+	}
+	cases := []struct{ prefix, want string }{
+		{"iptables -w -t nat -C NSHUNT -p tcp -m dscp --dscp 0x04", "tcp redirect (dscp 4)"},
+		{"iptables -w -t mangle -C NSHUNT_UDP -p udp -m dscp --dscp 0x04", "udp tproxy (dscp 4)"},
+		{"iptables -w -t filter -C NSHUNT_KS -m dscp --dscp 0x04", "kill switch drop (dscp 4)"},
+	}
+	for _, c := range cases {
+		run := healthyRouter()
+		run.On(c.prefix, "", runnertest.ErrScripted)
+		r := checkIPTables4(context.Background(), cfg, run)
+		if r.Passed || !strings.Contains(r.Detail, c.want) {
+			t.Errorf("missing %q: result = %+v", c.want, r)
+		}
+	}
+}

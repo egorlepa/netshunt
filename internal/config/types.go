@@ -1,5 +1,7 @@
 package config
 
+import "slices"
+
 // Config is the top-level application configuration.
 type Config struct {
 	Version int `yaml:"version"`
@@ -25,6 +27,28 @@ type RoutingConfig struct {
 	BackupPort int `yaml:"backup_port,omitempty"`
 	// UseBackup routes traffic to BackupPort when true and BackupPort > 0.
 	UseBackup bool `yaml:"use_backup,omitempty"`
+	// DSCP lists DSCP values (1..63) whose TCP/UDP traffic is shunted
+	// whatever its destination: a client marks the packets of one
+	// application (Windows QoS policy, a Linux cgroup + nftables rule) and
+	// the router redirects them like ipset members. The kill switch drops
+	// forwarded packets carrying them. 0 is refused: it is unmarked traffic.
+	DSCP []int `yaml:"dscp,omitempty"`
+}
+
+// ValidDSCP reports whether v can be a shunt mark: a 6-bit DSCP value
+// other than 0 (the default class every unmarked packet carries).
+func ValidDSCP(v int) bool { return v >= 1 && v <= 63 }
+
+// DSCPMarks returns the valid configured marks, deduplicated, in order.
+// Invalid values from a hand-edited config are skipped.
+func (r RoutingConfig) DSCPMarks() []int {
+	var out []int
+	for _, v := range r.DSCP {
+		if ValidDSCP(v) && !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // ActivePort returns the proxy port currently in use.

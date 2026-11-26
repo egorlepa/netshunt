@@ -80,6 +80,9 @@ func debugIPTables(ctx context.Context) {
 func debugConfig(cfg *config.Config) {
 	fmt.Println("--- Config ---")
 	fmt.Printf("Routing port:      %d\n", cfg.Routing.LocalPort)
+	if marks := cfg.Routing.DSCPMarks(); len(marks) > 0 {
+		fmt.Printf("DSCP marks:        %v\n", marks)
+	}
 	fmt.Printf("DNS listen:        %s\n", cfg.DNS.ListenAddr)
 	for _, u := range cfg.DNS.EffectiveUpstreams() {
 		fmt.Printf("DNS upstream:      %s (%s)\n", u.URL, u.SNI)

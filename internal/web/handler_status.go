@@ -67,7 +67,7 @@ func (s *Server) dashboardStats(ctx context.Context) templates.DashboardStats {
 }
 
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
-	s.render(r, w, templates.Dashboard(s.dashboardStats(r.Context())))
+	s.render(r, w, templates.Dashboard(s.dashboardStats(r.Context()), s.Config.Load().Routing))
 }
 
 // handleDashboardHealth answers the hero: the shared healthcheck run.

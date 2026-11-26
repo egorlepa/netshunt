@@ -91,6 +91,15 @@ func itoa(n int) string {
 	return strconv.Itoa(n)
 }
 
+// joinInts formats ints space-separated ("4 12").
+func joinInts(ns []int) string {
+	ss := make([]string, len(ns))
+	for i, n := range ns {
+		ss[i] = strconv.Itoa(n)
+	}
+	return strings.Join(ss, " ")
+}
+
 func joinLines(ss []string) string {
 	return strings.Join(ss, "\n")
 }

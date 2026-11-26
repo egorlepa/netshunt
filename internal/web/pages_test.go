@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -406,5 +407,75 @@ func TestSettingsPageRender(t *testing.T) {
 		if strings.Contains(body, gone) {
 			t.Errorf("settings still have %q", gone)
 		}
+	}
+}
+
+func TestDashboardProxySwitch(t *testing.T) {
+	s, _ := newPagesTestServer(t)
+	s.configFile = filepath.Join(t.TempDir(), "config.yaml")
+
+	putProxy := func(val string) *httptest.ResponseRecorder {
+		req := formRequest(t, http.MethodPut, map[string][]string{"use_backup": {val}})
+		req.URL.Path = "/actions/proxy"
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Without backup_port configured, the toggle is absent and PUT /actions/proxy fails.
+	body := do(t, s, http.MethodGet, "/").Body.String()
+	if strings.Contains(body, `id="proxy-switch"`) {
+		t.Fatalf("proxy switch rendered without backup_port")
+	}
+	rec := putProxy("1")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status without backup_port = %d, want 400", rec.Code)
+	}
+
+	// Configure backup_port and persist to s.configFile.
+	cfg := config.Defaults()
+	cfg.Routing.LocalPort = 1081
+	cfg.Routing.BackupPort = 1082
+	if err := config.SaveTo(s.configFile, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	s.Config.Store(&cfg)
+
+	body = do(t, s, http.MethodGet, "/").Body.String()
+	for _, want := range []string{`id="proxy-switch"`, "Primary :1081", "Backup :1082", `hx-put="/actions/proxy"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("dashboard lacks %s", want)
+		}
+	}
+
+	// Switch to backup.
+	rec = putProxy("1")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("switch to backup status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if !s.Config.Load().Routing.UseBackup || s.Config.Load().Routing.ActivePort() != 1082 {
+		t.Fatalf("live routing = %+v, want use_backup=true port=1082", s.Config.Load().Routing)
+	}
+	saved, err := config.LoadFrom(s.configFile)
+	if err != nil || !saved.Routing.UseBackup {
+		t.Fatalf("saved routing = %+v, err = %v", saved.Routing, err)
+	}
+	if trig := rec.Header().Get("HX-Trigger"); !strings.Contains(trig, "Switched to backup (:1082)") || !strings.Contains(trig, `"refreshHealth":true`) {
+		t.Errorf("HX-Trigger = %q", trig)
+	}
+	if !strings.Contains(rec.Body.String(), `class="on warn"`) {
+		t.Errorf("backup button not highlighted: %s", rec.Body.String())
+	}
+
+	// Switch back to primary.
+	rec = putProxy("0")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("switch to primary status = %d", rec.Code)
+	}
+	if s.Config.Load().Routing.UseBackup || s.Config.Load().Routing.ActivePort() != 1081 {
+		t.Fatalf("live routing after revert = %+v", s.Config.Load().Routing)
+	}
+	if rc := s.Reconciler.(*countingReconciler); rc.reconciles != 2 {
+		t.Errorf("reconciles = %d, want 2", rc.reconciles)
 	}
 }

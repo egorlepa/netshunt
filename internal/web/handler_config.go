@@ -5,7 +5,10 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
 
@@ -76,6 +79,64 @@ func (s *Server) handleActionReconcile(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+func (s *Server) handleSwitchProxy(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		errorResponse(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	var useBackup bool
+	switch r.FormValue("use_backup") {
+	case "1", "true":
+		useBackup = true
+	case "0", "false":
+		useBackup = false
+	default:
+		errorResponse(w, "Invalid use_backup value", http.StatusBadRequest)
+		return
+	}
+
+	cfg, err := config.LoadFrom(s.configFile)
+	if err != nil {
+		errorResponse(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if !cfg.Routing.BackupConfigured() {
+		errorResponse(w, "Backup proxy port is not configured", http.StatusBadRequest)
+		return
+	}
+
+	if cfg.Routing.UseBackup != useBackup {
+		cfg.Routing.UseBackup = useBackup
+		if err := config.SaveTo(s.configFile, cfg); err != nil {
+			errorResponse(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		s.Config.Store(cfg)
+		if s.Reconciler != nil {
+			if err := s.Reconciler.Reconcile(r.Context()); err != nil {
+				s.Logger.Error("reconcile after proxy switch failed", "error", err)
+				errorResponse(w, "Proxy saved but reconcile failed: "+err.Error(), http.StatusInternalServerError)
+				return
+			}
+		}
+		if s.health != nil {
+			s.health.Invalidate()
+		}
+		mode := "primary"
+		if useBackup {
+			mode = "backup"
+		}
+		s.Logger.Info("switched proxy", "mode", mode, "port", cfg.Routing.ActivePort())
+	}
+
+	msg := fmt.Sprintf("Switched to primary (:%d)", cfg.Routing.LocalPort)
+	if cfg.Routing.UseBackup {
+		msg = fmt.Sprintf("Switched to backup (:%d)", cfg.Routing.BackupPort)
+	}
+	toastAndRefreshHealth(w, msg, "success")
+	s.render(r, w, templates.ProxySwitch(cfg.Routing))
+}
+
 // handleExportConfig downloads config.yaml as it is on disk (the live
 // config, marshalled, when the file cannot be read).
 func (s *Server) handleExportConfig(w http.ResponseWriter, r *http.Request) {
@@ -109,6 +170,14 @@ func settingsFromForm(cfg *config.Config, r *http.Request) error {
 		_, _ = fmt.Sscanf(v, "%d", &cfg.Routing.LocalPort)
 	}
 	// backup_port is no longer edited here; a value in config.yaml is kept.
+	// Absent field (an API client not sending it) keeps the config value.
+	if _, ok := r.Form["dscp_marks"]; ok {
+		marks, err := parseDSCPMarks(r.FormValue("dscp_marks"))
+		if err != nil {
+			return err
+		}
+		cfg.Routing.DSCP = marks
+	}
 
 	// DNS.
 	if v := r.FormValue("dns_listen_addr"); v != "" {
@@ -170,4 +239,19 @@ func settingsFromForm(cfg *config.Config, r *http.Request) error {
 		cfg.Daemon.Syslog = vs[len(vs)-1] == "1"
 	}
 	return nil
+}
+
+// parseDSCPMarks reads DSCP values separated by spaces, commas or newlines.
+func parseDSCPMarks(v string) ([]int, error) {
+	var marks []int
+	for _, f := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
+		n, err := strconv.Atoi(f)
+		if err != nil || !config.ValidDSCP(n) {
+			return nil, fmt.Errorf("invalid DSCP mark %q: want 1..63 (0 is unmarked traffic)", f)
+		}
+		if !slices.Contains(marks, n) {
+			marks = append(marks, n)
+		}
+	}
+	return marks, nil
 }

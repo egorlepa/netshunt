@@ -913,3 +913,62 @@ func TestKillSwitchStaleRuleInChainReplaced(t *testing.T) {
 		t.Fatalf("DROP rule not replaced in place: %v", m)
 	}
 }
+
+// DSCP marks: one TCP redirect, one TPROXY and one kill-switch drop per
+// mark, after the ipset rules; xt_dscp is loaded before the first of them.
+func TestReconcileDSCPMarks(t *testing.T) {
+	e := routerEnv(t)
+	e.setConfig(func(c *config.Config) { c.Routing.DSCP = []int{4, 0, 4, 46} })
+	m := e.reconcile(t)
+	want := []string{
+		"modprobe xt_dscp",
+		"iptables -w -t nat -I NSHUNT 5 -p tcp -m dscp --dscp 0x04 -j REDIRECT --to-ports 1081",
+		"iptables -w -t nat -I NSHUNT 6 -p tcp -m dscp --dscp 0x2e -j REDIRECT --to-ports 1081",
+		"modprobe xt_dscp",
+		"iptables -w -t filter -I NSHUNT_KS 7 -m dscp --dscp 0x04 -j DROP",
+		"iptables -w -t filter -I NSHUNT_KS 8 -m dscp --dscp 0x2e -j DROP",
+		"modprobe xt_dscp",
+		"iptables -w -t mangle -I NSHUNT_UDP 5 -p udp -m dscp --dscp 0x04 -j TPROXY --on-port 1081 --tproxy-mark 0x1/0x1",
+		"iptables -w -t mangle -I NSHUNT_UDP 6 -p udp -m dscp --dscp 0x2e -j TPROXY --on-port 1081 --tproxy-mark 0x1/0x1",
+	}
+	if !slices.Equal(m, want) {
+		t.Fatalf("commands = %v\nwant %v", m, want)
+	}
+	if m := e.reconcile(t); len(m) != 0 {
+		t.Fatalf("second run mutated: %v", m)
+	}
+
+	e.setConfig(func(c *config.Config) { c.Routing.DSCP = []int{46} })
+	m = e.reconcile(t)
+	want = []string{
+		"iptables -w -t nat -D NSHUNT 5",
+		"iptables -w -t filter -D NSHUNT_KS 7",
+		"iptables -w -t mangle -D NSHUNT_UDP 5",
+	}
+	if !slices.Equal(m, want) {
+		t.Fatalf("after removing 4: commands = %v\nwant %v", m, want)
+	}
+
+	e.setConfig(func(c *config.Config) { c.Routing.DSCP = nil })
+	e.reconcile(t)
+	for _, c := range []struct{ table, chain string }{{"nat", "NSHUNT"}, {"mangle", "NSHUNT_UDP"}, {"filter", "NSHUNT_KS"}} {
+		if got, want := e.net.save(c.table, c.chain), linesOf(map[string][]string{"nat": routerNat, "mangle": routerMangle, "filter": routerFilter}[c.table], c.chain); !slices.Equal(got, want) {
+			t.Errorf("%s = %v\nwant %v", c.chain, got, want)
+		}
+	}
+}
+
+func TestCanonicalDSCP(t *testing.T) {
+	printed := canonicalRule(strings.Fields("-p tcp -m dscp --dscp 0x04 -j REDIRECT --to-ports 1081"))
+	for _, given := range [][]string{
+		DSCPRedirectRule(4, "1081"),
+		{"-p", "tcp", "-m", "dscp", "--dscp", "4", "-j", "REDIRECT", "--to-port", "1081"},
+	} {
+		if got := canonicalRule(given); got != printed {
+			t.Errorf("%v -> %q, want %q", given, got, printed)
+		}
+	}
+	if canonicalRule(DSCPDropRule(4)) == canonicalRule(DSCPDropRule(5)) {
+		t.Error("marks collapsed")
+	}
+}

@@ -148,3 +148,38 @@ func TestSettingsSyslogToggle(t *testing.T) {
 		})
 	}
 }
+
+func TestSettingsFromFormDSCP(t *testing.T) {
+	tests := []struct {
+		name    string
+		form    url.Values
+		want    []int
+		wantErr string
+	}{
+		{"absent keeps", url.Values{}, []int{12}, ""},
+		{"empty clears", url.Values{"dscp_marks": {" "}}, nil, ""},
+		{"list", url.Values{"dscp_marks": {"4, 46\n4"}}, []int{4, 46}, ""},
+		{"zero", url.Values{"dscp_marks": {"0"}}, nil, "invalid DSCP mark \"0\""},
+		{"too big", url.Values{"dscp_marks": {"64"}}, nil, "invalid DSCP mark"},
+		{"text", url.Values{"dscp_marks": {"cs1"}}, nil, "invalid DSCP mark"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := config.Defaults()
+			cfg.Routing.DSCP = []int{12}
+			err := settingsFromForm(&cfg, formRequest(t, http.MethodPut, tt.form))
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("err = %v, want containing %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(cfg.Routing.DSCP, tt.want) {
+				t.Errorf("DSCP = %v, want %v", cfg.Routing.DSCP, tt.want)
+			}
+		})
+	}
+}
