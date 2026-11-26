@@ -15,7 +15,7 @@ import (
 )
 
 var (
-	version    = "1.5.8~rc1"
+	version    = "1.5.8~rc4"
 	binaryName = "netshunt"
 	ldflags    = fmt.Sprintf("-s -w -X main.version=%s", version)
 )
