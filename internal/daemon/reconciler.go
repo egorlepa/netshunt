@@ -47,7 +47,17 @@ type Reconciler struct {
 	Forwarder *dns.Forwarder
 	Mode      routing.Mode
 	Blocklist *blocklist.Store
-	Logger    *slog.Logger
+	// Conntrack flushes redirected TCP flows when the active proxy port
+	// changes (primary <-> backup or a settings edit). May be nil in tests.
+	Conntrack interface {
+		FlushRedirectPort(ctx context.Context, port int) error
+	}
+	Logger *slog.Logger
+
+	// lastActivePort tracks the active proxy port converged by the previous
+	// successful Reconcile so port switches flush stale REDIRECT conntrack
+	// entries right after iptables updates.
+	lastActivePort int
 
 	// seedAll forces the next mutation to seed every matched cached domain:
 	// set when a mutation stopped before its seeding finished, because the
@@ -174,6 +184,17 @@ func (r *Reconciler) Reconcile(ctx context.Context) (err error) {
 	// A failure (e.g. TPROXY unavailable) fails the reconcile; the blocklist
 	// does not depend on the rules and is applied either way.
 	modeErr := r.Mode.Reconcile(ctx)
+	if modeErr == nil {
+		activePort := r.Config.Load().Routing.ActivePort()
+		if r.lastActivePort > 0 && activePort != r.lastActivePort && r.Conntrack != nil {
+			if err := r.Conntrack.FlushRedirectPort(ctx, r.lastActivePort); err != nil {
+				r.Logger.Debug("conntrack flush on proxy switch incomplete", "old_port", r.lastActivePort, "error", err)
+			} else {
+				r.Logger.Info("flushed conntrack for previous proxy port", "old_port", r.lastActivePort, "new_port", activePort)
+			}
+		}
+		r.lastActivePort = activePort
+	}
 
 	r.applyBlocklistLocked()
 

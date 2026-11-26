@@ -87,12 +87,14 @@ func New(cfg *config.Config, shunts *shunt.Store, logger *slog.Logger, logBuf *p
 	shunts.SetGeositeProvider(geositeIndex)
 
 	live := config.NewLive(cfg)
+	reconciler := NewReconciler(live, shunts, forwarder, blocklistStore, ipset, logger)
+	reconciler.Conntrack = conntrack
 	return &Daemon{
 		Config:     live,
 		Shunts:     shunts,
 		Blocklist:  blocklistStore,
 		Geosite:    geositeIndex,
-		Reconciler: NewReconciler(live, shunts, forwarder, blocklistStore, ipset, logger),
+		Reconciler: reconciler,
 		Forwarder:  forwarder,
 		Logger:     logger,
 		LogBuf:     logBuf,

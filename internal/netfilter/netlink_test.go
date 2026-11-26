@@ -335,9 +335,10 @@ func TestForceExecEnv(t *testing.T) {
 // fakeConntrackKernel deletes from an in-memory list of original
 // destinations.
 type fakeConntrackKernel struct {
-	flows []netip.Addr
-	err   error
-	calls int
+	flows        []netip.Addr
+	flushedPorts []uint16
+	err          error
+	calls        int
 }
 
 func (f *fakeConntrackKernel) DeleteOrigDst(match func(netip.Addr) bool) (int, error) {
@@ -354,6 +355,15 @@ func (f *fakeConntrackKernel) DeleteOrigDst(match func(netip.Addr) bool) (int, e
 		return false
 	})
 	return n, nil
+}
+
+func (f *fakeConntrackKernel) DeleteRedirectPort(port uint16) (int, error) {
+	f.calls++
+	if f.err != nil {
+		return 0, f.err
+	}
+	f.flushedPorts = append(f.flushedPorts, port)
+	return 1, nil
 }
 
 func (f *fakeConntrackKernel) Close() {}
@@ -499,5 +509,80 @@ func TestExecConntrackReportsNonZero(t *testing.T) {
 	}
 	if len(run.Calls()) != 2 {
 		t.Fatalf("calls = %v: one failure must not stop the rest", run.Calls())
+	}
+}
+
+func ctRedirectMessage(origSrc, origDst, replySrc string, proto byte, replySport uint16, id uint32) (msg, orig, idAttr []byte) {
+	be16 := func(v uint16) []byte { return []byte{byte(v >> 8), byte(v)} }
+	be32 := func(v uint32) []byte { return []byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)} }
+	tuple := func(typ int, s, d string, sp, dp uint16) *nl.RtAttr {
+		t := nl.NewRtAttr(typ|int(nl.NLA_F_NESTED), nil)
+		ip := t.AddRtAttr(nl.CTA_TUPLE_IP|int(nl.NLA_F_NESTED), nil)
+		ip.AddRtAttr(nl.CTA_IP_V4_SRC, net.ParseIP(s).To4())
+		ip.AddRtAttr(nl.CTA_IP_V4_DST, net.ParseIP(d).To4())
+		pr := t.AddRtAttr(nl.CTA_TUPLE_PROTO|int(nl.NLA_F_NESTED), nil)
+		pr.AddRtAttr(nl.CTA_PROTO_NUM, []byte{proto})
+		pr.AddRtAttr(nl.CTA_PROTO_SRC_PORT, be16(sp))
+		pr.AddRtAttr(nl.CTA_PROTO_DST_PORT, be16(dp))
+		return t
+	}
+	orig = tuple(nl.CTA_TUPLE_ORIG, origSrc, origDst, 54321, 443).Serialize()
+	msg = append([]byte{unix.AF_INET, 0, 0, 0}, orig...)
+	msg = append(msg, tuple(nl.CTA_TUPLE_REPLY, replySrc, origSrc, replySport, 54321).Serialize()...)
+	idAttr = nl.NewRtAttr(nl.CTA_ID|int(nl.NLA_F_NET_BYTEORDER), be32(id)).Serialize()
+	msg = append(msg, idAttr...)
+	return msg, orig, idAttr
+}
+
+func TestRedirectFlowDeleteKey(t *testing.T) {
+	// DNAT/REDIRECT TCP flow to :1081 matches.
+	msg, orig, id := ctRedirectMessage("192.168.1.33", "65.9.46.24", "192.168.1.1", unix.IPPROTO_TCP, 1081, 99)
+	key, ok := redirectFlowDeleteKey(msg, 1081)
+	if !ok {
+		t.Fatal("redirected TCP flow to :1081 not matched")
+	}
+	if want := slices.Concat(orig, id); !slices.Equal(key, want) {
+		t.Fatalf("delete key = %x, want %x", key, want)
+	}
+
+	// Different reply port does not match.
+	if _, ok := redirectFlowDeleteKey(msg, 1082); ok {
+		t.Fatal("flow on :1081 matched :1082")
+	}
+
+	// Direct (non-DNAT) TCP flow to 127.0.0.1:1081 (e.g. Monit check) must not match.
+	direct, _, _ := ctRedirectMessage("127.0.0.1", "127.0.0.1", "127.0.0.1", unix.IPPROTO_TCP, 1081, 100)
+	if _, ok := redirectFlowDeleteKey(direct, 1081); ok {
+		t.Fatal("direct non-DNAT flow matched")
+	}
+
+	// UDP flow on :1081 must not match.
+	udp, _, _ := ctRedirectMessage("192.168.1.33", "65.9.46.24", "192.168.1.1", unix.IPPROTO_UDP, 1081, 101)
+	if _, ok := redirectFlowDeleteKey(udp, 1081); ok {
+		t.Fatal("UDP flow matched")
+	}
+}
+
+func TestConntrackFlushRedirectPort(t *testing.T) {
+	k := &fakeConntrackKernel{}
+	c := &Conntrack{}
+	c.useKernel(k, discard())
+	if err := c.FlushRedirectPort(context.Background(), 1081); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(k.flushedPorts, []uint16{1081}) {
+		t.Fatalf("netlink flushed ports = %v, want [1081]", k.flushedPorts)
+	}
+
+	// Fallback to exec on transport error.
+	k2 := &fakeConntrackKernel{err: classify(syscall.EPROTO)}
+	run := runnertest.New()
+	c2 := &Conntrack{Runner: run}
+	c2.useKernel(k2, discard())
+	if err := c2.FlushRedirectPort(context.Background(), 1081); err != nil {
+		t.Fatal(err)
+	}
+	if got := run.Calls(); !slices.Equal(got, []string{"conntrack -D -p tcp --reply-port-src 1081"}) {
+		t.Fatalf("exec calls = %v", got)
 	}
 }

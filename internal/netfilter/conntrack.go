@@ -1,7 +1,9 @@
 package netfilter
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,12 +18,15 @@ import (
 	"github.com/egorlepa/netshunt/internal/platform"
 )
 
-// ConntrackBackend drops conntrack flows by original destination.
+// ConntrackBackend drops conntrack flows by original destination or redirect port.
 type ConntrackBackend interface {
 	// FlushDst deletes every IPv4 flow whose original destination lies in
 	// any of members (addresses or CIDRs). Best effort: an error is worth a
 	// debug line, the flows that could be deleted are gone.
 	FlushDst(ctx context.Context, members []string) error
+	// FlushRedirectPort deletes every IPv4 TCP flow DNAT'd (REDIRECT) to the
+	// given local proxy port so existing TCP sessions reopen on the new port.
+	FlushRedirectPort(ctx context.Context, port int) error
 }
 
 // Conntrack deletes conntrack flows so connections to addresses that just
@@ -88,6 +93,20 @@ func (c *Conntrack) FlushDst(ctx context.Context, members []string) error {
 	return c.nl.do("flush", exec, call)
 }
 
+// FlushRedirectPort deletes IPv4 TCP conntrack flows that were DNAT'd
+// (REDIRECT) to local port so existing connections reopen on the new proxy.
+func (c *Conntrack) FlushRedirectPort(ctx context.Context, port int) error {
+	if port <= 0 || port > 65535 {
+		return nil
+	}
+	call := func(b ConntrackBackend) error { return b.FlushRedirectPort(ctx, port) }
+	exec := execConntrack{run: platform.OrDefault(c.Runner)}
+	if c.nl == nil {
+		return call(exec)
+	}
+	return c.nl.do("flush-port", exec, call)
+}
+
 // execConntrack runs `conntrack -D --orig-dst` once per member.
 type execConntrack struct {
 	run platform.Runner
@@ -120,12 +139,22 @@ func conntrackDeleteArgs(member string) []string {
 	return []string{"-D", "--orig-dst", member}
 }
 
+func (c execConntrack) FlushRedirectPort(ctx context.Context, port int) error {
+	if err := c.run.RunSilent(ctx, "conntrack", "-D", "-p", "tcp", "--reply-port-src", fmt.Sprintf("%d", port)); err != nil {
+		return fmt.Errorf("conntrack -D --reply-port-src %d (likely no matches): %w", port, err)
+	}
+	return nil
+}
+
 // conntrackKernel is the netlink surface netlinkConntrack drives. Faked in
 // tests.
 type conntrackKernel interface {
 	// DeleteOrigDst dumps the IPv4 table once and deletes every flow whose
 	// original destination satisfies match. Returns the number deleted.
 	DeleteOrigDst(match func(netip.Addr) bool) (int, error)
+	// DeleteRedirectPort dumps the IPv4 table once and deletes every DNAT'd
+	// TCP flow whose reply source port equals port. Returns the number deleted.
+	DeleteRedirectPort(port uint16) (int, error)
 	Close()
 }
 
@@ -147,6 +176,14 @@ func (c *netlinkConntrack) FlushDst(ctx context.Context, members []string) error
 		return err // retried through exec, members and all
 	}
 	return errors.Join(parseErr, err)
+}
+
+func (c *netlinkConntrack) FlushRedirectPort(ctx context.Context, port int) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	_, err := c.k.DeleteRedirectPort(uint16(port))
+	return err
 }
 
 // prefixSet answers "is this address inside any member" for a batch of
@@ -235,10 +272,24 @@ func (k *rawConntrack) request(msgType, flags int) *nl.NetlinkRequest {
 // tuple in between is left alone). A flow that vanished meanwhile counts as
 // deleted. An interrupted dump is not an error: what was seen is deleted.
 func (k *rawConntrack) DeleteOrigDst(match func(netip.Addr) bool) (int, error) {
+	return k.deleteMatching(func(msg []byte) ([]byte, bool) {
+		return flowDeleteKey(msg, match)
+	})
+}
+
+// DeleteRedirectPort dumps the IPv4 table once and deletes every DNAT'd TCP
+// flow whose reply source port equals port.
+func (k *rawConntrack) DeleteRedirectPort(port uint16) (int, error) {
+	return k.deleteMatching(func(msg []byte) ([]byte, bool) {
+		return redirectFlowDeleteKey(msg, port)
+	})
+}
+
+func (k *rawConntrack) deleteMatching(extract func(msg []byte) ([]byte, bool)) (int, error) {
 	var victims [][]byte
 	err := guard(func() error {
 		return k.request(nl.IPCTNL_MSG_CT_GET, unix.NLM_F_DUMP).ExecuteIter(unix.NETLINK_NETFILTER, 0, func(msg []byte) bool {
-			if key, ok := flowDeleteKey(msg, match); ok {
+			if key, ok := extract(msg); ok {
 				victims = append(victims, key)
 			}
 			return true
@@ -275,6 +326,16 @@ func (k *rawConntrack) DeleteOrigDst(match func(netip.Addr) bool) (int, error) {
 	return deleted, nil
 }
 
+func buildDeleteKey(attrs, origRaw []byte) []byte {
+	key := appendAligned(nil, origRaw)
+	for _, typ := range []uint16{nl.CTA_ZONE, nl.CTA_ID} {
+		if a, ok := findAttr(attrs, typ); ok {
+			key = appendAligned(key, a.raw)
+		}
+	}
+	return key
+}
+
 // flowDeleteKey reads one ctnetlink dump message (nfgenmsg + attributes).
 // When the IPv4 original destination satisfies match it returns the
 // attributes that identify the flow for IPCTNL_MSG_CT_DELETE: the original
@@ -299,11 +360,56 @@ func flowDeleteKey(msg []byte, match func(netip.Addr) bool) ([]byte, bool) {
 	if !match(netip.AddrFrom4([4]byte(dst.val))) {
 		return nil, false
 	}
-	key := appendAligned(nil, orig.raw)
-	for _, typ := range []uint16{nl.CTA_ZONE, nl.CTA_ID} {
-		if a, ok := findAttr(attrs, typ); ok {
-			key = appendAligned(key, a.raw)
-		}
+	return buildDeleteKey(attrs, orig.raw), true
+}
+
+// redirectFlowDeleteKey matches an IPv4 TCP flow whose reply tuple was
+// rewritten by REDIRECT/DNAT to local port (reply proto == TCP, reply sport ==
+// port, and orig dst IP != reply src IP so direct connections to localhost/LAN
+// on that port, such as Monit health checks, are untouched).
+func redirectFlowDeleteKey(msg []byte, port uint16) ([]byte, bool) {
+	if len(msg) < 4 {
+		return nil, false
 	}
-	return key, true
+	attrs := msg[4:]
+	orig, ok := findAttr(attrs, nl.CTA_TUPLE_ORIG)
+	if !ok {
+		return nil, false
+	}
+	reply, ok := findAttr(attrs, nl.CTA_TUPLE_REPLY)
+	if !ok {
+		return nil, false
+	}
+	replyProto, ok := findAttr(reply.val, nl.CTA_TUPLE_PROTO)
+	if !ok {
+		return nil, false
+	}
+	pnum, ok := findAttr(replyProto.val, nl.CTA_PROTO_NUM)
+	if !ok || len(pnum.val) != 1 || pnum.val[0] != unix.IPPROTO_TCP {
+		return nil, false
+	}
+	sport, ok := findAttr(replyProto.val, nl.CTA_PROTO_SRC_PORT)
+	if !ok || len(sport.val) != 2 || binary.BigEndian.Uint16(sport.val) != port {
+		return nil, false
+	}
+	origIP, ok := findAttr(orig.val, nl.CTA_TUPLE_IP)
+	if !ok {
+		return nil, false
+	}
+	origDst, ok := findAttr(origIP.val, nl.CTA_IP_V4_DST)
+	if !ok || len(origDst.val) != 4 {
+		return nil, false
+	}
+	replyIP, ok := findAttr(reply.val, nl.CTA_TUPLE_IP)
+	if !ok {
+		return nil, false
+	}
+	replySrc, ok := findAttr(replyIP.val, nl.CTA_IP_V4_SRC)
+	if !ok || len(replySrc.val) != 4 {
+		return nil, false
+	}
+	if bytes.Equal(origDst.val, replySrc.val) {
+		return nil, false
+	}
+	return buildDeleteKey(attrs, orig.raw), true
 }

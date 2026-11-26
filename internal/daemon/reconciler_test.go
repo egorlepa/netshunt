@@ -635,3 +635,44 @@ func TestReconcileRoutingErrorPropagates(t *testing.T) {
 	}
 	h.want("198.51.100.7")
 }
+
+type fakePortFlusher struct{ ports []int }
+
+func (f *fakePortFlusher) FlushRedirectPort(_ context.Context, port int) error {
+	f.ports = append(f.ports, port)
+	return nil
+}
+
+func TestReconcileFlushesConntrackOnProxyPortChange(t *testing.T) {
+	h := newHarness(t)
+	flusher := &fakePortFlusher{}
+	h.r.Conntrack = flusher
+
+	cfg := *h.r.Config.Load()
+	cfg.Routing.LocalPort = 1081
+	cfg.Routing.BackupPort = 1082
+	h.r.Config.Store(&cfg)
+
+	// Cold start and unchanged reconcile do not flush.
+	h.reconcile()
+	h.reconcile()
+	if len(flusher.ports) != 0 {
+		t.Fatalf("unexpected flushes before port change: %v", flusher.ports)
+	}
+
+	// Switch to backup: old port 1081 is flushed.
+	cfg2 := cfg
+	cfg2.Routing.UseBackup = true
+	h.r.Config.Store(&cfg2)
+	h.reconcile()
+	if !slices.Equal(flusher.ports, []int{1081}) {
+		t.Fatalf("flushed ports = %v, want [1081]", flusher.ports)
+	}
+
+	// Switch back to primary: old port 1082 is flushed.
+	h.r.Config.Store(&cfg)
+	h.reconcile()
+	if !slices.Equal(flusher.ports, []int{1081, 1082}) {
+		t.Fatalf("flushed ports = %v, want [1081 1082]", flusher.ports)
+	}
+}
